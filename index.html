@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SOC Image to Query</title>
+<title>SOC Daily & Shift Query</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
@@ -69,8 +69,8 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
 <body>
 <header class="band top"><div class="wrap">
-  <h1>Gambar dashboard → prompt &amp; query FortiSIEM</h1>
-  <p class="lead">Unggah gambar dashboard SOC. Claude membaca setiap widget, menulis ringkasan dan prompt untuk membuat ulang gambarnya, lalu menghubungkan tiap angka ke query SQL FortiSIEM (ClickHouse, <code>fsiem.events</code>) yang menarik datanya.</p>
+  <h1>Laporan harian &amp; per shift → prompt &amp; query FortiSIEM</h1>
+  <p class="lead">Pilih tanggal dan periode (harian atau shift), lalu unggah gambar dashboard SOC. Claude membaca setiap widget, menulis ringkasan dan prompt untuk membuat ulang gambarnya, lalu menghubungkan tiap angka ke query SQL FortiSIEM (ClickHouse, <code>fsiem.events</code>) yang menarik datanya.</p>
   <div class="tool">
     <div class="panel">
       <div class="drop" id="drop" tabindex="0" role="button" aria-label="Pilih atau tempel gambar">
@@ -106,9 +106,10 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600}
 
 <main class="band"><div class="wrap">
   <h2>Pengaturan query</h2>
-  <p class="hint">Semua query di bawah langsung diperbarui. Tersimpan di browser ini.</p>
+  <p class="hint">Semua query di bawah langsung diperbarui. Tersimpan di browser ini. Shift 2 dan 3 melewati tengah malam: tanggal yang dipilih adalah tanggal shift dimulai.</p>
   <div class="cfg">
-    <div><label for="cDate">Tanggal laporan (WIB)</label><input type="date" id="cDate"></div>
+    <div><label for="cDate">Tanggal (WIB)</label><input type="date" id="cDate"></div>
+    <div><label for="cShift">Periode laporan</label><select id="cShift"><option value="d">Harian · 00:00–24:00</option><option value="s1">Shift 1 · 08:00–17:00</option><option value="s2">Shift 2 · 16:00–01:00</option><option value="s3">Shift 3 · 23:00–08:00</option></select><p class="hint" id="period"></p></div>
     <div><label for="cCust">phCustId organisasi (opsional)</label><input id="cCust" inputmode="numeric" placeholder="mis. 2005"><p class="hint">Kosongkan jika login sebagai org itu.</p></div>
     <div><label for="cFw">Filter firewall</label><input id="cFw"></div>
     <div><label for="cNdr">Filter NDR</label><input id="cNdr"></div>
@@ -130,15 +131,24 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600}
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const DEF={cFw:"reptModel = 'FortiGate'",cNdr:"reptModel = 'FortiNDR'",cEdr:"reptModel = 'FortiEDR'",cWaf:"reptModel = 'FortiWeb'",cDlp:"reptModel ILIKE '%DLP%'",cDeny:"(eventType ILIKE '%deny%' OR eventType ILIKE '%block%' OR eventType ILIKE '%drop%')",cCust:'',cCve:''};
-const ids=['cDate','cCust','cFw','cNdr','cEdr','cWaf','cDlp','cDeny','cCve'];
+const ids=['cDate','cShift','cCust','cFw','cNdr','cEdr','cWaf','cDlp','cDeny','cCve'];
 const today=()=>new Date(Date.now()+7*3600e3).toISOString().slice(0,10);
-let saved={};try{saved=JSON.parse(localStorage.getItem('socq')||'{}')}catch(e){}
-ids.forEach(id=>{$('#'+id).value=saved[id]??(id==='cDate'?today():DEF[id]??'')});
+let saved={};try{saved=JSON.parse(localStorage.getItem('socq-ds')||'{}')}catch(e){}
+ids.forEach(id=>{$('#'+id).value=saved[id]??(id==='cDate'?today():id==='cShift'?'d':DEF[id]??'')});
 
 const addD=(d,n)=>{const t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
-const dt=d=>`toDateTime('${d} 00:00:00', 'Asia/Jakarta')`;
-const rg=(a,b)=>`phRecvTime >= ${dt(a)} AND phRecvTime < ${dt(b)}`;
+const SHIFTS={d:{n:'Harian',a:0,b:24},s1:{n:'Shift 1',a:8,b:17},s2:{n:'Shift 2',a:16,b:25},s3:{n:'Shift 3',a:23,b:32}};
+const hh=h=>String(h).padStart(2,'0')+':00:00';
+const win=(d,sh)=>[`${d} ${hh(sh.a)}`,`${addD(d,Math.floor(sh.b/24))} ${hh(sh.b%24)}`];
+const dt=x=>`toDateTime('${x}', 'Asia/Jakarta')`;
+const rw=(w)=>`phRecvTime >= ${dt(w[0])} AND phRecvTime < ${dt(w[1])}`;
+const rg=(a,b)=>`phRecvTime >= ${dt(a+' 00:00:00')} AND phRecvTime < ${dt(b+' 00:00:00')}`;
+const fmt=x=>{const[d,t]=x.split(' ');const[y,m,dd]=d.split('-');return `${+dd} ${['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'][+m-1]} ${y} ${t.slice(0,5)}`};
 function cfg(){const c={};ids.forEach(id=>c[id]=$('#'+id).value.trim());c.D=c.cDate||today();c.N=addD(c.D,1);c.Y=addD(c.D,-1);c.W=addD(c.D,-6);
+  c.sh=SHIFTS[c.cShift]||SHIFTS.s1;c.win=win(c.D,c.sh);c.prev=win(c.Y,c.sh);c.Sq=dt(c.win[0]);
+  c.CUR=rw(c.win);c.BOTH=`((${rw(c.win)})\n    OR (${rw(c.prev)}))`;
+  c.W7='('+[6,5,4,3,2,1,0].map(i=>`(${rw(win(addD(c.D,-i),c.sh))})`).join('\n    OR ')+')';
+  c.WR=`phRecvTime >= ${dt(win(c.W,c.sh)[0])} AND phRecvTime < ${dt(c.win[1])}`;
   const n=parseInt(c.cCust,10);c.cust=Number.isFinite(n)?`\n  AND phCustId = ${n}`:'';
   ['cFw','cNdr','cEdr','cWaf','cDlp','cDeny'].forEach(k=>{if(!c[k])c[k]='1 = 1'});return c}
 
@@ -147,7 +157,7 @@ const top=(c,f,lbl,extra='')=>`SELECT
   count() AS \`Jumlah\`,
   round(100 * count() / sum(count()) OVER (), 1) AS \`Persen\`
 FROM fsiem.events
-WHERE ${rg(c.D,c.N)}
+WHERE ${c.CUR}
   AND ${f}${extra}${c.cust}
 GROUP BY eventType
 ORDER BY \`Jumlah\` DESC
@@ -155,7 +165,7 @@ LIMIT 10
 -- Top 3 = baris 1-3; "Lainnya" = 100 - jumlah persen top 3`;
 
 const GROUPS=[
- {id:'ringkasan',t:'Ringkasan hari ini',d:'Kartu angka di bagian atas: total event, alert, insiden, IP diblokir.'},
+ {id:'ringkasan',t:'Ringkasan periode',d:'Kartu angka di bagian atas: total event, alert, insiden, IP diblokir.'},
  {id:'siem',t:'SIEM',d:'Total log, alert, dan tren alert 7 hari.'},
  {id:'ndr',t:'NDR',d:'Deteksi ancaman jaringan dan top deteksi.'},
  {id:'edr',t:'EDR',d:'Endpoint aktif, deteksi, dan top deteksi endpoint.'},
@@ -164,19 +174,25 @@ const GROUPS=[
  {id:'ancaman',t:'Serangan, negara & CVE',d:'Top jenis serangan, top 5 negara sumber, tren internal, dan hunting CVE dari advisori.'}
 ];
 const Q=[
- {id:'total-event',g:'ringkasan',w:'Total Event (vs kemarin)',t:'Total event hari ini vs kemarin',sql:c=>`SELECT
-  countIf(phRecvTime >= ${dt(c.D)}) AS \`Hari Ini\`,
-  countIf(phRecvTime <  ${dt(c.D)}) AS \`Kemarin\`,
-  round(100 * (\`Hari Ini\` - \`Kemarin\`) / nullIf(\`Kemarin\`, 0), 1) AS \`Perubahan %\`
+ {id:'total-event',g:'ringkasan',w:'Total Event (vs shift kemarin)',t:'Total event shift ini vs shift yang sama kemarin',sql:c=>`SELECT
+  countIf(phRecvTime >= ${c.Sq}) AS \`Shift Ini\`,
+  countIf(phRecvTime <  ${c.Sq}) AS \`Shift Sama Kemarin\`,
+  round(100 * (\`Shift Ini\` - \`Shift Sama Kemarin\`) / nullIf(\`Shift Sama Kemarin\`, 0), 1) AS \`Perubahan %\`
 FROM fsiem.events
-WHERE ${rg(c.Y,c.N)}
+WHERE ${c.BOTH}
   AND phEventCategory IN (0, 4)   -- event eksternal (log dari perangkat)${c.cust}`},
- {id:'alert',g:'ringkasan',w:'Alert Terdeteksi (vs kemarin)',t:'Alert (rule trigger) hari ini vs kemarin',sql:c=>`SELECT
-  countIf(phRecvTime >= ${dt(c.D)}) AS \`Alert Hari Ini\`,
-  countIf(phRecvTime <  ${dt(c.D)}) AS \`Alert Kemarin\`,
-  round(100 * (\`Alert Hari Ini\` - \`Alert Kemarin\`) / nullIf(\`Alert Kemarin\`, 0), 1) AS \`Perubahan %\`
+ {id:'shift-compare',g:'ringkasan',w:'Perbandingan antar shift',t:'Event & alert ketiga shift pada tanggal yang sama',sql:c=>{const W=['s1','s2','s3'].map(k=>[SHIFTS[k].n,win(c.D,SHIFTS[k])]);return `SELECT
+${W.map(([n,w])=>`  countIf(phEventCategory IN (0, 4) AND ${rw(w)}) AS \`Event ${n}\`,
+  countIf(phEventCategory = 1 AND ${rw(w)}) AS \`Alert ${n}\``).join(',\n')}
 FROM fsiem.events
-WHERE ${rg(c.Y,c.N)}
+WHERE phRecvTime >= ${dt(W[0][1][0])} AND phRecvTime < ${dt(W[2][1][1])}${c.cust}
+-- Jam shift saling tumpang tindih (16:00-17:00 dan 23:00-01:00), jadi event di jam overlap terhitung di dua shift`}},
+ {id:'alert',g:'ringkasan',w:'Alert Terdeteksi (vs shift kemarin)',t:'Alert (rule trigger) shift ini vs shift yang sama kemarin',sql:c=>`SELECT
+  countIf(phRecvTime >= ${c.Sq}) AS \`Alert Shift Ini\`,
+  countIf(phRecvTime <  ${c.Sq}) AS \`Alert Shift Kemarin\`,
+  round(100 * (\`Alert Shift Ini\` - \`Alert Shift Kemarin\`) / nullIf(\`Alert Shift Kemarin\`, 0), 1) AS \`Perubahan %\`
+FROM fsiem.events
+WHERE ${c.BOTH}
   AND phEventCategory = 1         -- event insiden/rule trigger${c.cust}`},
  {id:'alert-sev',g:'ringkasan',w:'Insiden (jumlah & Critical)',t:'Alert per severity & rule — kandidat insiden',sql:c=>`SELECT
   eventSeverityCat AS \`Severity\`,
@@ -184,18 +200,18 @@ WHERE ${rg(c.Y,c.N)}
   count()          AS \`Jumlah\`,
   uniqExact(srcIpAddr) AS \`Sumber Unik\`
 FROM fsiem.events
-WHERE ${rg(c.D,c.N)}
+WHERE ${c.CUR}
   AND phEventCategory = 1${c.cust}
 GROUP BY ALL
 ORDER BY \`Severity\` = 'HIGH' DESC, \`Jumlah\` DESC
 LIMIT 25
 -- Insiden yang tervalidasi analis dicatat di Incidents/Case, bukan di fsiem.events`},
  {id:'blocked-ip',g:'ringkasan',w:'IP Diblokir',t:'IP sumber unik yang diblokir firewall',sql:c=>`SELECT
-  countIf(phRecvTime >= ${dt(c.D)} AND ${c.cDeny}) AS \`Event Diblokir\`,
-  uniqExactIf(srcIpAddr, phRecvTime >= ${dt(c.D)} AND ${c.cDeny}) AS \`IP Diblokir Hari Ini\`,
-  uniqExactIf(srcIpAddr, phRecvTime <  ${dt(c.D)} AND ${c.cDeny}) AS \`IP Diblokir Kemarin\`
+  countIf(phRecvTime >= ${c.Sq} AND ${c.cDeny}) AS \`Event Diblokir\`,
+  uniqExactIf(srcIpAddr, phRecvTime >= ${c.Sq} AND ${c.cDeny}) AS \`IP Diblokir Shift Ini\`,
+  uniqExactIf(srcIpAddr, phRecvTime <  ${c.Sq} AND ${c.cDeny}) AS \`IP Diblokir Shift Kemarin\`
 FROM fsiem.events
-WHERE ${rg(c.Y,c.N)}
+WHERE ${c.BOTH}
   AND ${c.cFw}${c.cust}
 -- Jika IP diblokir lewat Act Pro/address group, hitung dari log perubahan konfigurasi firewall`},
  {id:'siem-total',g:'siem',w:'SIEM: Total Log/Event & Alert',t:'Total log dan alert SIEM',sql:c=>`SELECT
@@ -203,21 +219,22 @@ WHERE ${rg(c.Y,c.N)}
   countIf(phEventCategory = 1)       AS \`Alert\`,
   uniqExact(reptDevName)             AS \`Perangkat Melapor\`
 FROM fsiem.events
-WHERE ${rg(c.D,c.N)}${c.cust}`},
- {id:'trend-7d',g:'siem',w:'Trend Alert 7 Hari / Tren Internal',t:'Tren alert & insiden 7 hari terakhir',sql:c=>`SELECT
-  toDate(phRecvTime, 'Asia/Jakarta')                          AS \`Tanggal\`,
+WHERE ${c.CUR}${c.cust}`},
+ {id:'trend-7d',g:'siem',w:'Trend Alert 7 Hari / Tren Internal',t:'Tren alert & insiden shift yang sama, 7 hari',sql:c=>`SELECT
+  toDate(phRecvTime - toIntervalHour(${c.sh.a}), 'Asia/Jakarta') AS \`Tanggal Shift\`,
   countIf(phEventCategory IN (0, 4))                          AS \`Total Event\`,
   countIf(phEventCategory = 1)                                AS \`Total Alert\`,
   countIf(phEventCategory = 1 AND eventSeverityCat = 'HIGH')  AS \`Alert High\`
 FROM fsiem.events
-WHERE ${rg(c.W,c.N)}${c.cust}
-GROUP BY \`Tanggal\`
-ORDER BY \`Tanggal\``},
+WHERE ${c.W7}${c.cust}
+GROUP BY \`Tanggal Shift\`
+ORDER BY \`Tanggal Shift\`
+-- ${c.sh.n} yang sama selama 7 hari terakhir`},
  {id:'ndr-sum',g:'ndr',w:'NDR: Threat Detection & High Severity',t:'Jumlah deteksi NDR',sql:c=>`SELECT
   count()                    AS \`Threat Detection\`,
   countIf(eventSeverity >= 9) AS \`High Severity\`   -- 9-10 = HIGH di FortiSIEM
 FROM fsiem.events
-WHERE ${rg(c.D,c.N)}
+WHERE ${c.CUR}
   AND ${c.cNdr}
   AND eventSeverity >= 5${c.cust}`},
  {id:'ndr-top',g:'ndr',w:'Top Deteksi (NDR)',t:'Top deteksi NDR',sql:c=>top(c,c.cNdr,'Deteksi NDR','\n  AND eventSeverity >= 5')},
@@ -225,24 +242,24 @@ WHERE ${rg(c.D,c.N)}
   uniqExact(hostName)          AS \`Endpoint Aktif\`,
   countIf(eventSeverity >= 7)  AS \`Deteksi/Incident\`
 FROM fsiem.events
-WHERE ${rg(c.D,c.N)}
+WHERE ${c.CUR}
   AND ${c.cEdr}${c.cust}`},
  {id:'edr-top',g:'edr',w:'Top Deteksi (EDR)',t:'Top deteksi EDR',sql:c=>top(c,c.cEdr,'Deteksi EDR','\n  AND eventSeverity >= 7')},
  {id:'waf-sum',g:'waf',w:'WAF: Total Request & Blocked',t:'Total request dan request diblokir WAF',sql:c=>`SELECT
   count()               AS \`Total Request\`,
   countIf(${c.cDeny}) AS \`Blocked Request\`
 FROM fsiem.events
-WHERE ${rg(c.D,c.N)}
+WHERE ${c.CUR}
   AND ${c.cWaf}${c.cust}`},
  {id:'waf-top',g:'waf',w:'Top Web Attack (WAF)',t:'Top web attack WAF',sql:c=>top(c,c.cWaf,'Web Attack','\n  AND '+c.cDeny)},
  {id:'dlp-sum',g:'dlp',w:'DLP: Ticket & Policy Violation',t:'Event dan pelanggaran kebijakan DLP',sql:c=>`SELECT
   count()                     AS \`DLP Event\`,
   countIf(eventSeverity >= 7) AS \`Policy Violation\`
 FROM fsiem.events
-WHERE ${rg(c.D,c.N)}
+WHERE ${c.CUR}
   AND ${c.cDlp}${c.cust}`},
  {id:'dlp-top',g:'dlp',w:'Top DLP Event',t:'Top event DLP',sql:c=>top(c,c.cDlp,'DLP Event')},
- {id:'attack-types',g:'ancaman',w:'Top Jenis Serangan Hari Ini',t:'Kategori serangan (dipetakan dari eventType)',sql:c=>`SELECT
+ {id:'attack-types',g:'ancaman',w:'Top Jenis Serangan Shift Ini',t:'Kategori serangan (dipetakan dari eventType)',sql:c=>`SELECT
   multiIf(
     eventType ILIKE '%sql%' OR eventType ILIKE '%xss%' OR eventType ILIKE '%waf%' OR eventType ILIKE '%web%attack%', 'Web Attack (WAF/OWASP)',
     eventType ILIKE '%brute%' OR eventType ILIKE '%logon%fail%' OR eventType ILIKE '%login%fail%' OR eventType ILIKE '%auth%fail%', 'Brute Force / Login Attempt',
@@ -252,7 +269,7 @@ WHERE ${rg(c.D,c.N)}
   count() AS \`Jumlah\`,
   round(100 * count() / sum(count()) OVER (), 1) AS \`Persen\`
 FROM fsiem.events
-WHERE ${rg(c.D,c.N)}
+WHERE ${c.CUR}
   AND phEventCategory IN (0, 4)
   AND eventSeverity >= 5${c.cust}
 GROUP BY \`Jenis Serangan\`
@@ -262,7 +279,7 @@ ORDER BY \`Jumlah\` DESC`},
   count()       AS \`Total Event\`,
   round(100 * count() / sum(count()) OVER (), 1) AS \`Persentase\`
 FROM fsiem.events
-WHERE ${rg(c.D,c.N)}
+WHERE ${c.CUR}
   AND (${c.cFw} OR ${c.cWaf})
   AND ${c.cDeny}
   AND srcGeoCountry != ''${c.cust}
@@ -280,7 +297,7 @@ LIMIT 5`},
   destIpAddr   AS \`Tujuan\`,
   count()      AS \`Jumlah\`
 FROM fsiem.events
-WHERE ${rg(c.W,c.N)}
+WHERE ${c.WR}
   AND (${cond})${c.cust}
 GROUP BY ALL
 ORDER BY \`Jumlah\` DESC
@@ -288,20 +305,23 @@ LIMIT 50
 -- Isi CVE dari advisori di kolom pengaturan. Kosong = tidak ada sinyal di log (bukan berarti aman)`}}
 ];
 let extra=[];
+const S=(q,c)=>{let t=q.sql(c);if(c.cShift==='d'){[['Alert Shift Ini','Alert Hari Ini'],['Alert Shift Kemarin','Alert Kemarin'],['IP Diblokir Shift Ini','IP Diblokir Hari Ini'],['IP Diblokir Shift Kemarin','IP Diblokir Kemarin'],['Shift Sama Kemarin','Kemarin'],['Shift Ini','Hari Ini'],['Tanggal Shift','Tanggal'],['-- Harian yang sama selama 7 hari terakhir','-- 7 hari terakhir'],['toIntervalHour(0)','toIntervalHour(0)']].forEach(([a,b])=>{t=t.split(a).join(b)})}return t};
 
-function card(q,c){return `<article class="q" id="q-${esc(q.id)}"><div class="head"><div><h3>${esc(q.t)}</h3><div class="w">Widget: ${esc(q.w)}</div></div><button data-cp="${esc(q.id)}">Salin</button></div>${q.desc?`<p class="meta">${esc(q.desc)}</p>`:''}<pre><code></code></pre></article>`}
+const dl=(c,x)=>c.cShift==='d'?String(x).replace(/shift ini vs shift yang sama kemarin/g,'hari ini vs kemarin').replace(/vs shift kemarin/g,'vs kemarin').replace(/Shift Ini/g,'Hari Ini').replace(/shift yang sama, 7 hari/g,'7 hari terakhir'):x;
+function card(q,c){return `<article class="q" id="q-${esc(q.id)}"><div class="head"><div><h3>${esc(dl(c,q.t))}</h3><div class="w">Widget: ${esc(dl(c,q.w))}</div></div><button data-cp="${esc(q.id)}">Salin</button></div>${q.desc?`<p class="meta">${esc(q.desc)}</p>`:''}<pre><code></code></pre></article>`}
 function render(){
-  const c=cfg();try{localStorage.setItem('socq',JSON.stringify(Object.fromEntries(ids.map(i=>[i,$('#'+i).value]))))}catch(e){}
+  const c=cfg();try{localStorage.setItem('socq-ds',JSON.stringify(Object.fromEntries(ids.map(i=>[i,$('#'+i).value]))))}catch(e){}
+  $('#period').textContent=`Periode: ${fmt(c.win[0])} – ${fmt(c.win[1])} WIB`;
   const gs=extra.length?[...GROUPS,{id:'tambahan',t:'Query tambahan dari gambar',d:'Dibuat Claude untuk widget yang tidak tercakup pustaka di atas. Periksa sebelum dipakai.'}]:GROUPS;
   const all=[...Q,...extra];
   $('#nav').innerHTML=gs.map(g=>`<a href="#g-${g.id}">${esc(g.t)}</a>`).join('');
   $('#lib').innerHTML=gs.map(g=>`<section class="grp" id="g-${g.id}"><h2>${esc(g.t)}</h2><p>${esc(g.d)}</p><div class="qs">${all.filter(q=>q.g===g.id).map(q=>card(q,c)).join('')}</div></section>`).join('');
-  all.forEach(q=>{const el=document.querySelector(`#q-${CSS.escape(q.id)} code`);if(el)el.textContent=q.sql(c)});
+  all.forEach(q=>{const el=document.querySelector(`#q-${CSS.escape(q.id)} code`);if(el)el.textContent=S(q,c)});
 }
-ids.forEach(id=>$('#'+id).addEventListener('input',render));
+ids.forEach(id=>{$('#'+id).addEventListener('input',render);$('#'+id).addEventListener('change',render)});
 async function copy(text,btn){try{await navigator.clipboard.writeText(text);if(btn){const o=btn.textContent;btn.textContent='Tersalin';setTimeout(()=>btn.textContent=o,1400)}return true}catch(e){if(btn)btn.textContent='Gagal, salin manual';return false}}
-$('#lib').addEventListener('click',e=>{const b=e.target.closest('[data-cp]');if(!b)return;const q=[...Q,...extra].find(x=>x.id===b.dataset.cp);if(q)copy(q.sql(cfg()),b)});
-$('#cpAll').addEventListener('click',e=>{const c=cfg();copy([...Q,...extra].map(q=>`-- ${q.t} [${q.w}]\n${q.sql(c)};`).join('\n\n'),e.target)});
+$('#lib').addEventListener('click',e=>{const b=e.target.closest('[data-cp]');if(!b)return;const q=[...Q,...extra].find(x=>x.id===b.dataset.cp);if(q)copy(S(q,cfg()),b)});
+$('#cpAll').addEventListener('click',e=>{const c=cfg();copy([...Q,...extra].map(q=>`-- ${q.t} [${q.w}]\n${S(q,c)};`).join('\n\n'),e.target)});
 
 /* tabs */
 document.querySelectorAll('[role=tab]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[role=tab]').forEach(x=>x.setAttribute('aria-selected',x===b));document.querySelectorAll('[data-p]').forEach(p=>p.hidden=p.dataset.p!==b.dataset.t)}));
@@ -333,11 +353,11 @@ $('#widBox').addEventListener('click',e=>{const a=e.target.closest('[data-go]');
 $('#cpPrompt').addEventListener('click',e=>copy($('#outPrompt').value,e.target));
 $('#cpSum').addEventListener('click',e=>copy($('#outSum').value,e.target));
 
-function instr(){return `Kamu analis SOC yang ahli FortiSIEM. Gambar terlampir adalah dashboard laporan keamanan SOC.
+function instr(){return `Kamu analis SOC yang ahli FortiSIEM. Gambar terlampir adalah dashboard laporan keamanan SOC. ${cfg().cShift==='d'?`Ini LAPORAN HARIAN periode ${fmt(cfg().win[0])} – ${fmt(cfg().win[1])} WIB.`:`Laporan ini untuk SATU SHIFT: ${cfg().sh.n} (${fmt(cfg().win[0])} – ${fmt(cfg().win[1])} WIB). Ringkasan dan prompt ditulis sebagai laporan shift (sebut nama shift dan periodenya; ganti istilah 'hari ini/harian' menjadi 'shift ini').`}
 Baca SETIAP widget, angka, persentase, label, warna status, dan teks di gambar. Balas HANYA JSON valid (tanpa markdown) dengan bentuk:
 {
  "judul": "judul dashboard",
- "ringkasan": "ringkasan eksekutif Bahasa Indonesia 2-4 paragraf untuk laporan harian, menyebut angka penting, tren, insiden, ancaman eksternal, dan rencana tindak lanjut",
+ "ringkasan": "ringkasan Bahasa Indonesia 2-4 paragraf (laporan harian atau serah terima shift sesuai periode), menyebut angka penting, tren, insiden, ancaman eksternal, dan rencana tindak lanjut",
  "prompt_template": "prompt Bahasa Inggris yang sangat detail untuk model pembuat gambar agar membuat ulang dashboard ini: rasio, tema warna, tata letak per baris dan kolom, setiap kartu/grafik/tabel beserta labelnya (label tetap dalam bahasa aslinya), gaya ikon dan tipografi. SETIAP angka/persentase/tanggal diganti token {{key}} yang sama dengan key di widget",
  "widget": [{"key":"snake_case_unik","bagian":"nama bagian di dashboard","label":"label widget","nilai":"nilai persis seperti di gambar","query_id":"id dari daftar di bawah atau null"}],
  "cve": ["CVE-... yang terlihat di gambar"],
@@ -354,7 +374,7 @@ $('#go').addEventListener('click',async()=>{
     const r=await sampleFn(instr(),{images:[blob],modelTier:'complex',signal:busy.signal,cache:false,onText:({text})=>{st('Menerima hasil… '+Math.round(text.length/100)/10+' rb karakter')}});
     let t=(r.text||'').trim().replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,'');const a=t.indexOf('{'),b=t.lastIndexOf('}');
     res=JSON.parse(t.slice(a,b+1));
-    extra=(res.query_tambahan||[]).slice(0,5).map((q,i)=>{const id='x-'+String(q.id||i).replace(/[^a-z0-9-]/gi,'').slice(0,30)+'-'+i;const raw=String(q.sql||'');return{id,g:'tambahan',w:q.widget||'-',t:q.judul||'Query tambahan',desc:q.tujuan,sql:c=>raw.split('{{RANGE}}').join(rg(c.D,c.N))}});
+    extra=(res.query_tambahan||[]).slice(0,5).map((q,i)=>{const id='x-'+String(q.id||i).replace(/[^a-z0-9-]/gi,'').slice(0,30)+'-'+i;const raw=String(q.sql||'');return{id,g:'tambahan',w:q.widget||'-',t:q.judul||'Query tambahan',desc:q.tujuan,sql:c=>raw.split('{{RANGE}}').join(c.CUR)}});
     (res.widget||[]).forEach(w=>{const m=extra.find(x=>x.w===w.label);if(!w.query_id&&m)w.query_id=m.id});
     const cv=(res.cve||[]).filter(x=>/^CVE-\d{4}-\d+$/i.test(x));if(cv.length&&!$('#cCve').value.trim())$('#cCve').value=cv.join(', ');
     $('#outSum').value=res.ringkasan||'';fillPrompt();render();renderWid();showTab('prompt');
