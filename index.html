@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOC Image to Query</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: alat kerja SOC — tegas, rapi, langsung bisa dipakai.
+IDEA: meja analis: gambar dashboard masuk di kiri, prompt & query keluar di kanan.
+PICTURE: dropzone + hasil analisis adalah gambarnya; di bawahnya pustaka query per widget.
+COLOUR and TYPE: sky #4fb3e8 band, putih, ink #10223a, oranye #ff7a1a untuk aksi; malam #0b1726. Outfit + Inter + JetBrains Mono.
+LAYOUT: band biru berisi alat utama, lalu konfigurasi, lalu kartu query berkelompok sesuai bagian dashboard.
+*/
+:root{color-scheme:light dark;--bg:light-dark(#f4f8fb,#0b1726);--card:light-dark(#fff,#112238);--ink:light-dark(#10223a,#e6eef7);--mut:light-dark(#4a5d75,#9fb3c9);--line:light-dark(#d6e2ee,#21385a);--sky:#4fb3e8;--band:light-dark(#4fb3e8,#123a5c);--bandInk:light-dark(#0b1d33,#eaf5fd);--or:#ff7a1a;--code:light-dark(#0f1e33,#07111f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(30px,4.2vw,46px);font-weight:700}h2{font-size:26px;font-weight:600}h3{font-size:18px;font-weight:600}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--band);color:var(--bandInk)}
+.top p.lead{max-width:68ch;margin:10px 0 24px;font-size:17px}
+.tool{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:20px}
+.panel{background:var(--card);color:var(--ink);border-radius:14px;padding:20px;box-shadow:0 10px 30px -18px rgba(10,30,60,.5)}
+.drop{border:2px dashed var(--line);border-radius:12px;min-height:260px;display:grid;place-items:center;text-align:center;padding:16px;cursor:pointer;position:relative;overflow:hidden;transition:border-color .2s}
+.drop.over{border-color:var(--or)}
+.drop img{max-width:100%;max-height:320px;border-radius:8px;display:block}
+.drop small{color:var(--mut)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+button,.btn{font:600 15px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.pri{background:var(--or);border-color:var(--or);color:#1a0d00}
+button:disabled{opacity:.5;cursor:not-allowed}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+label{font-size:14px;font-weight:600;display:block;margin-bottom:4px}
+input,textarea,select{font:16px Inter,sans-serif;width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:light-dark(#fff,#0d1b2e);color:var(--ink)}
+textarea{min-height:150px;resize:vertical;line-height:1.5}
+.status{font-size:14px;color:var(--mut);min-height:22px}
+.status.err{color:#d6452b}
+.tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:14px;flex-wrap:wrap}
+.tabs button{border:0;border-radius:8px 8px 0 0;background:none;min-height:40px;padding:0 12px;color:var(--mut)}
+.tabs button[aria-selected=true]{color:var(--ink);box-shadow:inset 0 -3px 0 var(--or)}
+.empty{color:var(--mut);padding:30px 6px;text-align:center}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+td input{padding:6px 8px;font-size:15px}
+td a{color:inherit;font-weight:600;white-space:nowrap}
+.cfg{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:16px}
+.hint{font-size:13px;color:var(--mut);margin:4px 0 0}
+.nav{display:flex;gap:8px;margin:18px 0 6px}.nav a{flex:none;text-decoration:none;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:14px;font-weight:500;background:var(--card)}
+.grp{margin-top:30px}.grp>p{color:var(--mut);margin:6px 0 14px;max-width:70ch}
+.qs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:16px}
+.q{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px;transition:box-shadow .3s}
+.q.hl{box-shadow:0 0 0 3px var(--or)}
+.q .meta{font-size:13px;color:var(--mut)}
+.q .w{font-size:13px;font-weight:600;color:light-dark(#0f6aa0,#7fc8f0)}
+.q .head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.q .head button{min-height:36px;padding:0 12px;font-size:13px;flex:none}
+pre{margin:0;background:var(--code);color:#d7e6f5;border-radius:10px;padding:14px;font:13px/1.55 'JetBrains Mono',monospace;max-height:340px}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere}html{scroll-padding-top:20px;scroll-behavior:smooth}
+.note{border-left:4px solid var(--sky);background:var(--card);padding:12px 16px;border-radius:0 10px 10px 0;font-size:15px;margin-top:18px}
+details{margin-top:10px}summary{cursor:pointer;font-weight:600}
+@media(max-width:860px){.tool{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.q,.drop{transition:none}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+<header class="band top"><div class="wrap">
+  <h1>Gambar dashboard → prompt &amp; query FortiSIEM</h1>
+  <p class="lead">Unggah gambar dashboard SOC. Claude membaca setiap widget, menulis ringkasan dan prompt untuk membuat ulang gambarnya, lalu menghubungkan tiap angka ke query SQL FortiSIEM (ClickHouse, <code>fsiem.events</code>) yang menarik datanya.</p>
+  <div class="tool">
+    <div class="panel">
+      <div class="drop" id="drop" tabindex="0" role="button" aria-label="Pilih atau tempel gambar">
+        <div id="dropInner"><h3>Tarik gambar ke sini</h3><p><small>atau klik untuk memilih, atau tempel (Ctrl+V). PNG/JPG.</small></p></div>
+      </div>
+      <input type="file" id="file" accept="image/*" hidden>
+      <div class="row">
+        <button class="pri" id="go" disabled>Analisis gambar</button>
+        <button id="clear" disabled>Hapus</button>
+      </div>
+      <p class="status" id="status" aria-live="polite"></p>
+    </div>
+    <div class="panel">
+      <div class="tabs" role="tablist">
+        <button role="tab" aria-selected="true" data-t="prompt">Prompt gambar</button>
+        <button role="tab" aria-selected="false" data-t="sum">Ringkasan teks</button>
+        <button role="tab" aria-selected="false" data-t="wid">Widget &amp; nilai</button>
+      </div>
+      <div data-p="prompt">
+        <textarea id="outPrompt" placeholder="Prompt untuk membuat ulang gambar dashboard akan muncul di sini. Angka diisi dari tab Widget & nilai."></textarea>
+        <div class="row"><button id="cpPrompt">Salin prompt</button><span class="hint">Ubah nilai di tab Widget, prompt ikut diperbarui.</span></div>
+      </div>
+      <div data-p="sum" hidden>
+        <textarea id="outSum" placeholder="Ringkasan eksekutif (Bahasa Indonesia) untuk laporan."></textarea>
+        <div class="row"><button id="cpSum">Salin ringkasan</button></div>
+      </div>
+      <div data-p="wid" hidden>
+        <div id="widBox" class="empty">Belum ada analisis. Widget yang terbaca akan tampil di sini, lengkap dengan tautan ke query-nya.</div>
+      </div>
+    </div>
+  </div>
+</div></header>
+
+<main class="band"><div class="wrap">
+  <h2>Pengaturan query</h2>
+  <p class="hint">Semua query di bawah langsung diperbarui. Tersimpan di browser ini.</p>
+  <div class="cfg">
+    <div><label for="cDate">Tanggal laporan (WIB)</label><input type="date" id="cDate"></div>
+    <div><label for="cCust">phCustId organisasi (opsional)</label><input id="cCust" inputmode="numeric" placeholder="mis. 2005"><p class="hint">Kosongkan jika login sebagai org itu.</p></div>
+    <div><label for="cFw">Filter firewall</label><input id="cFw"></div>
+    <div><label for="cNdr">Filter NDR</label><input id="cNdr"></div>
+    <div><label for="cEdr">Filter EDR</label><input id="cEdr"></div>
+    <div><label for="cWaf">Filter WAF</label><input id="cWaf"></div>
+    <div><label for="cDlp">Filter DLP</label><input id="cDlp"></div>
+    <div><label for="cDeny">Kondisi "diblokir"</label><input id="cDeny"></div>
+    <div><label for="cCve">CVE untuk hunting (pisahkan koma)</label><input id="cCve" placeholder="CVE-2026-125396, CVE-2026-109618"></div>
+  </div>
+  <div class="note">Jalankan di <b>Analytics → Search → SQL</b> (FortiSIEM 7.2+ dengan ClickHouse). Kolom inti (<code>phRecvTime</code>, <code>eventType</code>, <code>reptModel</code>, <code>phEventCategory</code>, <code>phCustId</code>) sesuai dokumentasi Fortinet; kolom lain seperti <code>srcGeoCountry</code>, <code>hostName</code>, <code>eventSeverityCat</code> sebaiknya dicek dulu dengan <code>DESCRIBE TABLE fsiem.events</code> di versi Anda. Tiket SOC (iTop/Case) tidak ada di <code>fsiem.events</code>, jadi ambil dari sistem tiket.</div>
+
+  <nav class="nav scroll" id="nav"></nav>
+  <div class="row"><button id="cpAll">Salin semua query</button><span class="status" id="cpMsg"></span></div>
+  <div id="lib"></div>
+</div></main>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DEF={cFw:"reptModel = 'FortiGate'",cNdr:"reptModel = 'FortiNDR'",cEdr:"reptModel = 'FortiEDR'",cWaf:"reptModel = 'FortiWeb'",cDlp:"reptModel ILIKE '%DLP%'",cDeny:"(eventType ILIKE '%deny%' OR eventType ILIKE '%block%' OR eventType ILIKE '%drop%')",cCust:'',cCve:''};
+const ids=['cDate','cCust','cFw','cNdr','cEdr','cWaf','cDlp','cDeny','cCve'];
+const today=()=>new Date(Date.now()+7*3600e3).toISOString().slice(0,10);
+let saved={};try{saved=JSON.parse(localStorage.getItem('socq')||'{}')}catch(e){}
+ids.forEach(id=>{$('#'+id).value=saved[id]??(id==='cDate'?today():DEF[id]??'')});
+
+const addD=(d,n)=>{const t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
+const dt=d=>`toDateTime('${d} 00:00:00', 'Asia/Jakarta')`;
+const rg=(a,b)=>`phRecvTime >= ${dt(a)} AND phRecvTime < ${dt(b)}`;
+function cfg(){const c={};ids.forEach(id=>c[id]=$('#'+id).value.trim());c.D=c.cDate||today();c.N=addD(c.D,1);c.Y=addD(c.D,-1);c.W=addD(c.D,-6);
+  const n=parseInt(c.cCust,10);c.cust=Number.isFinite(n)?`\n  AND phCustId = ${n}`:'';
+  ['cFw','cNdr','cEdr','cWaf','cDlp','cDeny'].forEach(k=>{if(!c[k])c[k]='1 = 1'});return c}
+
+const top=(c,f,lbl,extra='')=>`SELECT
+  eventType AS \`${lbl}\`,
+  count() AS \`Jumlah\`,
+  round(100 * count() / sum(count()) OVER (), 1) AS \`Persen\`
+FROM fsiem.events
+WHERE ${rg(c.D,c.N)}
+  AND ${f}${extra}${c.cust}
+GROUP BY eventType
+ORDER BY \`Jumlah\` DESC
+LIMIT 10
+-- Top 3 = baris 1-3; "Lainnya" = 100 - jumlah persen top 3`;
+
+const GROUPS=[
+ {id:'ringkasan',t:'Ringkasan hari ini',d:'Kartu angka di bagian atas: total event, alert, insiden, IP diblokir.'},
+ {id:'siem',t:'SIEM',d:'Total log, alert, dan tren alert 7 hari.'},
+ {id:'ndr',t:'NDR',d:'Deteksi ancaman jaringan dan top deteksi.'},
+ {id:'edr',t:'EDR',d:'Endpoint aktif, deteksi, dan top deteksi endpoint.'},
+ {id:'waf',t:'WAF',d:'Total request, request diblokir, dan top web attack.'},
+ {id:'dlp',t:'DLP',d:'Tiket/pelanggaran kebijakan dan top event DLP.'},
+ {id:'ancaman',t:'Serangan, negara & CVE',d:'Top jenis serangan, top 5 negara sumber, tren internal, dan hunting CVE dari advisori.'}
+];
+const Q=[
+ {id:'total-event',g:'ringkasan',w:'Total Event (vs kemarin)',t:'Total event hari ini vs kemarin',sql:c=>`SELECT
+  countIf(phRecvTime >= ${dt(c.D)}) AS \`Hari Ini\`,
+  countIf(phRecvTime <  ${dt(c.D)}) AS \`Kemarin\`,
+  round(100 * (\`Hari Ini\` - \`Kemarin\`) / nullIf(\`Kemarin\`, 0), 1) AS \`Perubahan %\`
+FROM fsiem.events
+WHERE ${rg(c.Y,c.N)}
+  AND phEventCategory IN (0, 4)   -- event eksternal (log dari perangkat)${c.cust}`},
+ {id:'alert',g:'ringkasan',w:'Alert Terdeteksi (vs kemarin)',t:'Alert (rule trigger) hari ini vs kemarin',sql:c=>`SELECT
+  countIf(phRecvTime >= ${dt(c.D)}) AS \`Alert Hari Ini\`,
+  countIf(phRecvTime <  ${dt(c.D)}) AS \`Alert Kemarin\`,
+  round(100 * (\`Alert Hari Ini\` - \`Alert Kemarin\`) / nullIf(\`Alert Kemarin\`, 0), 1) AS \`Perubahan %\`
+FROM fsiem.events
+WHERE ${rg(c.Y,c.N)}
+  AND phEventCategory = 1         -- event insiden/rule trigger${c.cust}`},
+ {id:'alert-sev',g:'ringkasan',w:'Insiden (jumlah & Critical)',t:'Alert per severity & rule — kandidat insiden',sql:c=>`SELECT
+  eventSeverityCat AS \`Severity\`,
+  eventType        AS \`Rule Event Type\`,
+  count()          AS \`Jumlah\`,
+  uniqExact(srcIpAddr) AS \`Sumber Unik\`
+FROM fsiem.events
+WHERE ${rg(c.D,c.N)}
+  AND phEventCategory = 1${c.cust}
+GROUP BY ALL
+ORDER BY \`Severity\` = 'HIGH' DESC, \`Jumlah\` DESC
+LIMIT 25
+-- Insiden yang tervalidasi analis dicatat di Incidents/Case, bukan di fsiem.events`},
+ {id:'blocked-ip',g:'ringkasan',w:'IP Diblokir',t:'IP sumber unik yang diblokir firewall',sql:c=>`SELECT
+  countIf(phRecvTime >= ${dt(c.D)} AND ${c.cDeny}) AS \`Event Diblokir\`,
+  uniqExactIf(srcIpAddr, phRecvTime >= ${dt(c.D)} AND ${c.cDeny}) AS \`IP Diblokir Hari Ini\`,
+  uniqExactIf(srcIpAddr, phRecvTime <  ${dt(c.D)} AND ${c.cDeny}) AS \`IP Diblokir Kemarin\`
+FROM fsiem.events
+WHERE ${rg(c.Y,c.N)}
+  AND ${c.cFw}${c.cust}
+-- Jika IP diblokir lewat Act Pro/address group, hitung dari log perubahan konfigurasi firewall`},
+ {id:'siem-total',g:'siem',w:'SIEM: Total Log/Event & Alert',t:'Total log dan alert SIEM',sql:c=>`SELECT
+  countIf(phEventCategory IN (0, 4)) AS \`Total Log/Event\`,
+  countIf(phEventCategory = 1)       AS \`Alert\`,
+  uniqExact(reptDevName)             AS \`Perangkat Melapor\`
+FROM fsiem.events
+WHERE ${rg(c.D,c.N)}${c.cust}`},
+ {id:'trend-7d',g:'siem',w:'Trend Alert 7 Hari / Tren Internal',t:'Tren alert & insiden 7 hari terakhir',sql:c=>`SELECT
+  toDate(phRecvTime, 'Asia/Jakarta')                          AS \`Tanggal\`,
+  countIf(phEventCategory IN (0, 4))                          AS \`Total Event\`,
+  countIf(phEventCategory = 1)                                AS \`Total Alert\`,
+  countIf(phEventCategory = 1 AND eventSeverityCat = 'HIGH')  AS \`Alert High\`
+FROM fsiem.events
+WHERE ${rg(c.W,c.N)}${c.cust}
+GROUP BY \`Tanggal\`
+ORDER BY \`Tanggal\``},
+ {id:'ndr-sum',g:'ndr',w:'NDR: Threat Detection & High Severity',t:'Jumlah deteksi NDR',sql:c=>`SELECT
+  count()                    AS \`Threat Detection\`,
+  countIf(eventSeverity >= 9) AS \`High Severity\`   -- 9-10 = HIGH di FortiSIEM
+FROM fsiem.events
+WHERE ${rg(c.D,c.N)}
+  AND ${c.cNdr}
+  AND eventSeverity >= 5${c.cust}`},
+ {id:'ndr-top',g:'ndr',w:'Top Deteksi (NDR)',t:'Top deteksi NDR',sql:c=>top(c,c.cNdr,'Deteksi NDR','\n  AND eventSeverity >= 5')},
+ {id:'edr-sum',g:'edr',w:'EDR: Endpoint Aktif & Deteksi',t:'Endpoint aktif dan deteksi EDR',sql:c=>`SELECT
+  uniqExact(hostName)          AS \`Endpoint Aktif\`,
+  countIf(eventSeverity >= 7)  AS \`Deteksi/Incident\`
+FROM fsiem.events
+WHERE ${rg(c.D,c.N)}
+  AND ${c.cEdr}${c.cust}`},
+ {id:'edr-top',g:'edr',w:'Top Deteksi (EDR)',t:'Top deteksi EDR',sql:c=>top(c,c.cEdr,'Deteksi EDR','\n  AND eventSeverity >= 7')},
+ {id:'waf-sum',g:'waf',w:'WAF: Total Request & Blocked',t:'Total request dan request diblokir WAF',sql:c=>`SELECT
+  count()               AS \`Total Request\`,
+  countIf(${c.cDeny}) AS \`Blocked Request\`
+FROM fsiem.events
+WHERE ${rg(c.D,c.N)}
+  AND ${c.cWaf}${c.cust}`},
+ {id:'waf-top',g:'waf',w:'Top Web Attack (WAF)',t:'Top web attack WAF',sql:c=>top(c,c.cWaf,'Web Attack','\n  AND '+c.cDeny)},
+ {id:'dlp-sum',g:'dlp',w:'DLP: Ticket & Policy Violation',t:'Event dan pelanggaran kebijakan DLP',sql:c=>`SELECT
+  count()                     AS \`DLP Event\`,
+  countIf(eventSeverity >= 7) AS \`Policy Violation\`
+FROM fsiem.events
+WHERE ${rg(c.D,c.N)}
+  AND ${c.cDlp}${c.cust}`},
+ {id:'dlp-top',g:'dlp',w:'Top DLP Event',t:'Top event DLP',sql:c=>top(c,c.cDlp,'DLP Event')},
+ {id:'attack-types',g:'ancaman',w:'Top Jenis Serangan Hari Ini',t:'Kategori serangan (dipetakan dari eventType)',sql:c=>`SELECT
+  multiIf(
+    eventType ILIKE '%sql%' OR eventType ILIKE '%xss%' OR eventType ILIKE '%waf%' OR eventType ILIKE '%web%attack%', 'Web Attack (WAF/OWASP)',
+    eventType ILIKE '%brute%' OR eventType ILIKE '%logon%fail%' OR eventType ILIKE '%login%fail%' OR eventType ILIKE '%auth%fail%', 'Brute Force / Login Attempt',
+    eventType ILIKE '%scan%' OR eventType ILIKE '%recon%' OR eventType ILIKE '%sweep%', 'Reconnaissance / Scanning',
+    eventType ILIKE '%malware%' OR eventType ILIKE '%virus%' OR eventType ILIKE '%botnet%' OR eventType ILIKE '%c2%' OR eventType ILIKE '%c&c%', 'Malware / C2 Activity',
+    'Lainnya') AS \`Jenis Serangan\`,
+  count() AS \`Jumlah\`,
+  round(100 * count() / sum(count()) OVER (), 1) AS \`Persen\`
+FROM fsiem.events
+WHERE ${rg(c.D,c.N)}
+  AND phEventCategory IN (0, 4)
+  AND eventSeverity >= 5${c.cust}
+GROUP BY \`Jenis Serangan\`
+ORDER BY \`Jumlah\` DESC`},
+ {id:'country',g:'ancaman',w:'Top 5 Country (Sumber Serangan)',t:'Top 5 negara sumber serangan',sql:c=>`SELECT
+  srcGeoCountry AS \`Country\`,
+  count()       AS \`Total Event\`,
+  round(100 * count() / sum(count()) OVER (), 1) AS \`Persentase\`
+FROM fsiem.events
+WHERE ${rg(c.D,c.N)}
+  AND (${c.cFw} OR ${c.cWaf})
+  AND ${c.cDeny}
+  AND srcGeoCountry != ''${c.cust}
+GROUP BY \`Country\`
+ORDER BY \`Total Event\` DESC
+LIMIT 5`},
+ {id:'cve-hunt',g:'ancaman',w:'Tren Ancaman Eksternal (CVE)',t:'Hunting indikasi eksploitasi CVE (7 hari)',sql:c=>{
+   const cves=(c.cCve||'CVE-YYYY-NNNNN').split(/[,\s]+/).filter(x=>/^CVE-\d{4}-\d+$/i.test(x)||x==='CVE-YYYY-NNNNN').slice(0,10);
+   const cond=(cves.length?cves:['CVE-YYYY-NNNNN']).map(x=>`rawEventMsg ILIKE '%${x.toUpperCase()}%'`).join('\n    OR ');
+   return `SELECT
+  toDate(phRecvTime, 'Asia/Jakarta') AS \`Tanggal\`,
+  reptDevName  AS \`Perangkat\`,
+  eventType    AS \`Event Type\`,
+  srcIpAddr    AS \`Sumber\`,
+  destIpAddr   AS \`Tujuan\`,
+  count()      AS \`Jumlah\`
+FROM fsiem.events
+WHERE ${rg(c.W,c.N)}
+  AND (${cond})${c.cust}
+GROUP BY ALL
+ORDER BY \`Jumlah\` DESC
+LIMIT 50
+-- Isi CVE dari advisori di kolom pengaturan. Kosong = tidak ada sinyal di log (bukan berarti aman)`}}
+];
+let extra=[];
+
+function card(q,c){return `<article class="q" id="q-${esc(q.id)}"><div class="head"><div><h3>${esc(q.t)}</h3><div class="w">Widget: ${esc(q.w)}</div></div><button data-cp="${esc(q.id)}">Salin</button></div>${q.desc?`<p class="meta">${esc(q.desc)}</p>`:''}<pre><code></code></pre></article>`}
+function render(){
+  const c=cfg();try{localStorage.setItem('socq',JSON.stringify(Object.fromEntries(ids.map(i=>[i,$('#'+i).value]))))}catch(e){}
+  const gs=extra.length?[...GROUPS,{id:'tambahan',t:'Query tambahan dari gambar',d:'Dibuat Claude untuk widget yang tidak tercakup pustaka di atas. Periksa sebelum dipakai.'}]:GROUPS;
+  const all=[...Q,...extra];
+  $('#nav').innerHTML=gs.map(g=>`<a href="#g-${g.id}">${esc(g.t)}</a>`).join('');
+  $('#lib').innerHTML=gs.map(g=>`<section class="grp" id="g-${g.id}"><h2>${esc(g.t)}</h2><p>${esc(g.d)}</p><div class="qs">${all.filter(q=>q.g===g.id).map(q=>card(q,c)).join('')}</div></section>`).join('');
+  all.forEach(q=>{const el=document.querySelector(`#q-${CSS.escape(q.id)} code`);if(el)el.textContent=q.sql(c)});
+}
+ids.forEach(id=>$('#'+id).addEventListener('input',render));
+async function copy(text,btn){try{await navigator.clipboard.writeText(text);if(btn){const o=btn.textContent;btn.textContent='Tersalin';setTimeout(()=>btn.textContent=o,1400)}return true}catch(e){if(btn)btn.textContent='Gagal, salin manual';return false}}
+$('#lib').addEventListener('click',e=>{const b=e.target.closest('[data-cp]');if(!b)return;const q=[...Q,...extra].find(x=>x.id===b.dataset.cp);if(q)copy(q.sql(cfg()),b)});
+$('#cpAll').addEventListener('click',e=>{const c=cfg();copy([...Q,...extra].map(q=>`-- ${q.t} [${q.w}]\n${q.sql(c)};`).join('\n\n'),e.target)});
+
+/* tabs */
+document.querySelectorAll('[role=tab]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[role=tab]').forEach(x=>x.setAttribute('aria-selected',x===b));document.querySelectorAll('[data-p]').forEach(p=>p.hidden=p.dataset.p!==b.dataset.t)}));
+const showTab=t=>document.querySelector(`[data-t="${t}"]`).click();
+
+/* image input */
+let blob=null;const st=(m,err)=>{$('#status').textContent=m;$('#status').className='status'+(err?' err':'')};
+async function shrink(file){const img=await createImageBitmap(file);const s=Math.min(1,1800/Math.max(img.width,img.height));const cv=document.createElement('canvas');cv.width=Math.round(img.width*s);cv.height=Math.round(img.height*s);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);return await new Promise(r=>cv.toBlob(r,'image/jpeg',.9))}
+async function take(file){if(!file||!file.type.startsWith('image/')){st('File harus berupa gambar.',true);return}
+  try{blob=await shrink(file)}catch(e){blob=file}
+  const url=URL.createObjectURL(blob);$('#dropInner').innerHTML='';const im=new Image();im.src=url;im.alt='Gambar dashboard yang diunggah';$('#dropInner').appendChild(im);
+  $('#go').disabled=!sampleFn;$('#clear').disabled=false;st(sampleFn?'Gambar siap. Klik Analisis gambar.':'Gambar dimuat, tetapi analisis Claude tidak tersedia di tampilan ini.')}
+const drop=$('#drop');
+drop.addEventListener('click',()=>$('#file').click());drop.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('#file').click()}});
+$('#file').addEventListener('change',e=>take(e.target.files[0]));
+drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('over')});drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
+drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');take(e.dataTransfer.files[0])});
+document.addEventListener('paste',e=>{const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith('image/'));if(it)take(it.getAsFile())});
+$('#clear').addEventListener('click',()=>{blob=null;$('#dropInner').innerHTML='<h3>Tarik gambar ke sini</h3><p><small>atau klik untuk memilih, atau tempel (Ctrl+V). PNG/JPG.</small></p>';$('#go').disabled=true;$('#clear').disabled=true;$('#file').value='';st('')});
+
+/* results */
+let res=null;
+function fillPrompt(){if(!res)return;let p=res.prompt_template||'';(res.widget||[]).forEach(w=>{p=p.split('{{'+w.key+'}}').join(w.nilai??'')});$('#outPrompt').value=p}
+function renderWid(){const ws=res?.widget||[];if(!ws.length){$('#widBox').className='empty';$('#widBox').textContent='Tidak ada widget yang terbaca.';return}
+  $('#widBox').className='';
+  $('#widBox').innerHTML=`<table class="stack"><thead><tr><th>Bagian</th><th>Widget</th><th>Nilai</th><th>Query</th></tr></thead><tbody>${ws.map((w,i)=>{const q=[...Q,...extra].find(x=>x.id===w.query_id);return `<tr><td>${esc(w.bagian)}</td><td>${esc(w.label)}</td><td><input data-i="${i}" value="${esc(w.nilai)}" aria-label="Nilai ${esc(w.label)}"></td><td>${q?`<a href="#q-${esc(q.id)}" data-go="${esc(q.id)}">Lihat query</a>`:'<span class="hint">—</span>'}</td></tr>`}).join('')}</tbody></table>`}
+$('#widBox').addEventListener('input',e=>{const i=e.target.dataset.i;if(i!=null&&res){res.widget[+i].nilai=e.target.value;fillPrompt()}});
+$('#widBox').addEventListener('click',e=>{const a=e.target.closest('[data-go]');if(!a)return;setTimeout(()=>{const el=document.getElementById('q-'+a.dataset.go);if(el){el.classList.add('hl');setTimeout(()=>el.classList.remove('hl'),2200)}},50)});
+$('#cpPrompt').addEventListener('click',e=>copy($('#outPrompt').value,e.target));
+$('#cpSum').addEventListener('click',e=>copy($('#outSum').value,e.target));
+
+function instr(){return `Kamu analis SOC yang ahli FortiSIEM. Gambar terlampir adalah dashboard laporan keamanan SOC.
+Baca SETIAP widget, angka, persentase, label, warna status, dan teks di gambar. Balas HANYA JSON valid (tanpa markdown) dengan bentuk:
+{
+ "judul": "judul dashboard",
+ "ringkasan": "ringkasan eksekutif Bahasa Indonesia 2-4 paragraf untuk laporan harian, menyebut angka penting, tren, insiden, ancaman eksternal, dan rencana tindak lanjut",
+ "prompt_template": "prompt Bahasa Inggris yang sangat detail untuk model pembuat gambar agar membuat ulang dashboard ini: rasio, tema warna, tata letak per baris dan kolom, setiap kartu/grafik/tabel beserta labelnya (label tetap dalam bahasa aslinya), gaya ikon dan tipografi. SETIAP angka/persentase/tanggal diganti token {{key}} yang sama dengan key di widget",
+ "widget": [{"key":"snake_case_unik","bagian":"nama bagian di dashboard","label":"label widget","nilai":"nilai persis seperti di gambar","query_id":"id dari daftar di bawah atau null"}],
+ "cve": ["CVE-... yang terlihat di gambar"],
+ "query_tambahan": [{"id":"x-slug","judul":"...","widget":"label widget","tujuan":"kalimat singkat","sql":"..."}]
+}
+Daftar query yang sudah ada (pakai id-nya di query_id bila cocok):
+${Q.map(q=>`- ${q.id}: ${q.w}`).join('\n')}
+Buat query_tambahan HANYA untuk widget yang tidak tercakup daftar di atas dan memang bisa diambil dari log SIEM (maks 5). Gaya SQL: FortiSIEM 7.2+ ClickHouse, tabel fsiem.events, kolom seperti phRecvTime, eventType, reptDevName, reptVendor, reptModel, phEventCategory (0/4 = eksternal, 1 = insiden), eventSeverity (0-10), eventSeverityCat, srcIpAddr, destIpAddr, srcGeoCountry, hostName, user, rawEventMsg, phCustId. Filter waktu tulis persis: {{RANGE}}. Jangan karang angka yang tidak terbaca; tulis "?" bila tidak jelas.`}
+let sampleFn=null,busy=null;
+$('#go').addEventListener('click',async()=>{
+  if(!blob||!sampleFn)return;if(busy){busy.abort();return}
+  busy=new AbortController();$('#go').textContent='Batalkan';st('Claude sedang membaca gambar…');
+  try{
+    const r=await sampleFn(instr(),{images:[blob],modelTier:'complex',signal:busy.signal,cache:false,onText:({text})=>{st('Menerima hasil… '+Math.round(text.length/100)/10+' rb karakter')}});
+    let t=(r.text||'').trim().replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,'');const a=t.indexOf('{'),b=t.lastIndexOf('}');
+    res=JSON.parse(t.slice(a,b+1));
+    extra=(res.query_tambahan||[]).slice(0,5).map((q,i)=>{const id='x-'+String(q.id||i).replace(/[^a-z0-9-]/gi,'').slice(0,30)+'-'+i;const raw=String(q.sql||'');return{id,g:'tambahan',w:q.widget||'-',t:q.judul||'Query tambahan',desc:q.tujuan,sql:c=>raw.split('{{RANGE}}').join(rg(c.D,c.N))}});
+    (res.widget||[]).forEach(w=>{const m=extra.find(x=>x.w===w.label);if(!w.query_id&&m)w.query_id=m.id});
+    const cv=(res.cve||[]).filter(x=>/^CVE-\d{4}-\d+$/i.test(x));if(cv.length&&!$('#cCve').value.trim())$('#cCve').value=cv.join(', ');
+    $('#outSum').value=res.ringkasan||'';fillPrompt();render();renderWid();showTab('prompt');
+    st(`Selesai: ${(res.widget||[]).length} widget terbaca, ${extra.length} query tambahan.`);
+  }catch(e){
+    if(e?.name==='AbortError'||e?.code==='aborted')st('Dibatalkan.');
+    else if(e?.code==='not_granted'){st('Izin akses Claude ditolak, analisis tidak tersedia.',true);$('#go').disabled=true}
+    else if(e?.code==='rate_limited')st('Terlalu banyak permintaan. Coba lagi sebentar lagi.',true);
+    else if(e instanceof SyntaxError)st('Hasil Claude tidak bisa dibaca sebagai JSON. Coba analisis ulang.',true);
+    else st('Gagal: '+(e?.message||e),true);
+  }finally{busy=null;$('#go').textContent='Analisis gambar'}
+});
+
+render();
+(async()=>{try{const s=await window.claude?.use?.('sample');if(s){const lim=await s.limits?.();if(!lim||lim.images){sampleFn=s;if(blob)$('#go').disabled=false;return}}}catch(e){}
+  st('Analisis gambar oleh Claude tidak tersedia di tampilan ini; pustaka query tetap bisa dipakai.')})();
+}
+</script>
+</body>
+</html>
